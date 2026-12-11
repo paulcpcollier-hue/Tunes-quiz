@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Astbury's own ........ Spot the intro - Quiz Night</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js"></script>
   <style>
     :root {
       --bg: #070b14;
@@ -73,12 +74,20 @@
       font-weight: 700;
     }
 
+    .load-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
     .folder-dropzone {
+      flex: 1 1 280px;
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 10px;
-      padding: 22px 16px;
+      padding: 18px 16px;
       border: 1.5px dashed #334155;
       border-radius: 12px;
       background: rgba(15, 23, 42, 0.55);
@@ -94,6 +103,29 @@
       background: rgba(30, 41, 59, 0.75);
     }
 
+    .shuffle-toggle-btn {
+      padding: 16px 18px;
+      border-radius: 12px;
+      border: 1px solid #334155;
+      background: rgba(15, 23, 42, 0.75);
+      color: #e2e8f0;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 0.2s, background 0.2s, color 0.2s;
+    }
+
+    .shuffle-toggle-btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: rgba(30, 41, 59, 0.85);
+    }
+
+    .shuffle-toggle-btn[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+    }
+
     #folderInput {
       display: none;
     }
@@ -101,13 +133,31 @@
     .track-status {
       text-align: center;
       color: var(--muted);
-      font-size: 0.92rem;
-      margin: 14px 0 10px;
-      min-height: 1.3em;
+      font-size: 1.35rem;
+      line-height: 1.35;
+      margin: 18px 0 12px;
+      padding: 14px 18px;
+      border-radius: 12px;
+      background: rgba(11, 18, 32, 0.75);
+      border: 1px solid #1e293b;
+      min-height: 1.6em;
     }
 
     .track-status strong {
+      display: block;
+      margin-top: 6px;
+      font-size: 1.75rem;
+      font-weight: 800;
       color: var(--text);
+      letter-spacing: -0.01em;
+    }
+
+    .track-status .track-artist {
+      display: block;
+      margin-top: 4px;
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: var(--accent);
     }
 
     .timer-display {
@@ -238,7 +288,10 @@
 
     .playlist-list li.current-track {
       color: var(--accent);
-      font-weight: 700;
+      font-size: 1.35rem;
+      font-weight: 800;
+      line-height: 1.4;
+      margin: 8px 0;
     }
 
     .scoreboard-header {
@@ -339,14 +392,31 @@
     <section class="card" aria-label="Astbury's own Music Player">
       <h2>Astbury's own Music Player</h2>
 
-      <label class="folder-dropzone" for="folderInput">
-        <span>📁 Click here to select local MP3s from playlist folder</span>
-      </label>
-      <input id="folderInput" type="file" webkitdirectory directory multiple accept="audio/*,.mp3" />
+      <div class="load-bar">
+        <label class="folder-dropzone" for="folderInput">
+          <span>📁 Click here to select local MP3s from playlist folder</span>
+        </label>
+        <button
+          id="shuffleOnLoadBtn"
+          class="shuffle-toggle-btn"
+          type="button"
+          aria-pressed="true"
+        >
+          🔀 Shuffle on Load: ON
+        </button>
+      </div>
+      <input
+        id="folderInput"
+        type="file"
+        webkitdirectory
+        directory
+        multiple
+        accept=".mp3,audio/mpeg,audio/mp3"
+      />
 
       <div id="trackStatus" class="track-status">No tracks loaded yet.</div>
 
-      <div id="timerDisplay" class="timer-display">10.0s</div>
+      <div id="timerDisplay" class="timer-display">30.0s</div>
 
       <div class="progress-track" aria-hidden="true">
         <div id="progressFill" class="progress-fill"></div>
@@ -397,6 +467,7 @@
 
   <script>
     const folderInput = document.getElementById("folderInput");
+    const shuffleOnLoadBtn = document.getElementById("shuffleOnLoadBtn");
     const trackStatus = document.getElementById("trackStatus");
     const timerDisplay = document.getElementById("timerDisplay");
     const progressFill = document.getElementById("progressFill");
@@ -425,6 +496,7 @@
 
     const STORAGE_KEY = "astbury_quiz_teams_v1";
 
+    let shuffleOnLoad = true;
     let tracks = [];
     let currentIndex = -1;
     let isRevealed = false;
@@ -471,12 +543,48 @@
       return copy;
     }
 
+    function updateShuffleButton() {
+      shuffleOnLoadBtn.setAttribute("aria-pressed", String(shuffleOnLoad));
+      shuffleOnLoadBtn.textContent = shuffleOnLoad
+        ? "🔀 Shuffle on Load: ON"
+        : "🔀 Shuffle on Load: OFF";
+    }
+
     function cleanTitle(filename) {
       return filename
         .replace(/\.[^/.]+$/, "")
         .replace(/[_-]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
+    }
+
+    function readMp3Tags(file) {
+      const fallbackTitle = cleanTitle(file.name);
+      return new Promise((resolve) => {
+        if (!window.jsmediatags || typeof window.jsmediatags.read !== "function") {
+          resolve({ title: fallbackTitle, artist: "" });
+          return;
+        }
+
+        window.jsmediatags.read(file, {
+          onSuccess: (tag) => {
+            const tags = (tag && tag.tags) || {};
+            const tagTitle = typeof tags.title === "string" ? tags.title.trim() : "";
+            const tagArtist = typeof tags.artist === "string" ? tags.artist.trim() : "";
+            resolve({
+              title: tagTitle || fallbackTitle,
+              artist: tagArtist
+            });
+          },
+          onError: () => {
+            resolve({ title: fallbackTitle, artist: "" });
+          }
+        });
+      });
+    }
+
+    function formatTrackLabel(track) {
+      return track.artist ? `${track.title} — ${track.artist}` : track.title;
     }
 
     function getIntroSeconds() {
@@ -567,9 +675,12 @@
         return;
       }
       const track = tracks[currentIndex];
+      const artistHtml = track.artist
+        ? `<span class="track-artist">${escapeHtml(track.artist)}</span>`
+        : "";
       trackStatus.innerHTML = isRevealed
-        ? `Playing / Selected: <strong>${escapeHtml(track.title)}</strong> (${currentIndex + 1} of ${tracks.length})`
-        : `Track <strong>${currentIndex + 1}</strong> of <strong>${tracks.length}</strong> — <em>Hidden until revealed</em>`;
+        ? `Playing / Selected: <strong>${escapeHtml(track.title)}</strong>${artistHtml} (${currentIndex + 1} of ${tracks.length})`
+        : `Track <strong>${currentIndex + 1} of ${tracks.length}</strong> <em>Hidden until revealed</em>`;
     }
 
     function escapeHtml(str) {
@@ -658,7 +769,7 @@
 
       tracks.forEach((track, idx) => {
         const li = document.createElement("li");
-        li.textContent = track.title;
+        li.textContent = formatTrackLabel(track);
         if (idx === currentIndex) {
           li.classList.add("current-track");
         }
@@ -666,4 +777,170 @@
       });
     }
 
-    function togglePlaylist(force No newline at end of file
+    function togglePlaylist(force) {
+      const nextState = typeof force === "boolean" ? force : playlistPanel.hidden;
+      playlistPanel.hidden = !nextState;
+      showPlaylistBtn.textContent = nextState ? "📋 Hide Playlist" : "📋 Show Playlist";
+      if (nextState) {
+        renderPlaylist();
+      }
+    }
+
+    function clearTrackUrls() {
+      tracks.forEach((t) => {
+        if (t.url) URL.revokeObjectURL(t.url);
+      });
+    }
+
+    function renderTeams() {
+      teamList.innerHTML = "";
+      resetScoresBtn.disabled = teams.length === 0;
+      emptyTeamsMsg.hidden = teams.length > 0;
+
+      teams.forEach((team, idx) => {
+        const row = document.createElement("div");
+        row.className = "team-row";
+
+        const nameEl = document.createElement("span");
+        nameEl.className = "team-name";
+        nameEl.textContent = team.name;
+
+        const controls = document.createElement("div");
+        controls.className = "team-controls";
+
+        const minusBtn = document.createElement("button");
+        minusBtn.type = "button";
+        minusBtn.className = "btn-sm";
+        minusBtn.textContent = "−";
+        minusBtn.addEventListener("click", () => {
+          teams[idx].score -= 1;
+          saveTeams();
+          renderTeams();
+        });
+
+        const scoreEl = document.createElement("span");
+        scoreEl.className = "team-score";
+        scoreEl.textContent = String(team.score);
+
+        const plusBtn = document.createElement("button");
+        plusBtn.type = "button";
+        plusBtn.className = "btn-sm";
+        plusBtn.textContent = "+";
+        plusBtn.addEventListener("click", () => {
+          teams[idx].score += 1;
+          saveTeams();
+          renderTeams();
+        });
+
+        controls.append(minusBtn, scoreEl, plusBtn);
+        row.append(nameEl, controls);
+        teamList.appendChild(row);
+      });
+    }
+
+    function isSupportedAudioFile(file) {
+      if (!file) return false;
+      const name = (file.name || "").toLowerCase();
+      const type = (file.type || "").toLowerCase();
+
+      if (name.startsWith("._")) return false;
+
+      return (
+        name.endsWith(".mp3") ||
+        type === "audio/mpeg" ||
+        type === "audio/mp3" ||
+        type.startsWith("audio/")
+      );
+    }
+
+    shuffleOnLoadBtn.addEventListener("click", () => {
+      shuffleOnLoad = !shuffleOnLoad;
+      updateShuffleButton();
+    });
+
+    folderInput.addEventListener("change", async (event) => {
+      const files = Array.from(event.target.files || []);
+      const audioFiles = files.filter(isSupportedAudioFile);
+
+      clearTrackUrls();
+      stopPlayback(true);
+
+      if (audioFiles.length === 0) {
+        tracks = [];
+        currentIndex = -1;
+        isRevealed = false;
+        audioPlayer.removeAttribute("src");
+        audioPlayer.load();
+        trackStatus.textContent =
+          files.length > 0
+            ? `Found ${files.length} file(s), but none were supported MP3/audio tracks.`
+            : "No tracks loaded yet.";
+        updateButtonStates();
+        if (!playlistPanel.hidden) renderPlaylist();
+        event.target.value = "";
+        return;
+      }
+
+      const sortedFiles = [...audioFiles].sort((a, b) =>
+        (a.name || "").localeCompare(b.name || "", undefined, { numeric: true, sensitivity: "base" })
+      );
+      const orderedFiles = shuffleOnLoad ? shuffleArray(sortedFiles) : sortedFiles;
+
+      tracks = await Promise.all(
+        orderedFiles.map(async (file) => {
+          const meta = await readMp3Tags(file);
+          return {
+            title: meta.title,
+            artist: meta.artist,
+            url: URL.createObjectURL(file)
+          };
+        })
+      );
+
+      selectTrack(0, false);
+      event.target.value = "";
+    });
+
+    playIntroBtn.addEventListener("click", startIntro);
+    pauseBtn.addEventListener("click", pauseIntro);
+    continueBtn.addEventListener("click", continueIntro);
+    stopBtn.addEventListener("click", () => stopPlayback(true));
+    revealSongBtn.addEventListener("click", revealSong);
+    nextTrackBtn.addEventListener("click", () => {
+      if (tracks.length > 0) selectTrack(currentIndex + 1, false);
+    });
+    showPlaylistBtn.addEventListener("click", () => togglePlaylist());
+    closePlaylistBtn.addEventListener("click", () => togglePlaylist(false));
+
+    introDurationInput.addEventListener("change", () => {
+      if (!isPlayingIntro && !isPausedIntro) {
+        timerDisplay.textContent = `${getIntroSeconds().toFixed(1)}s`;
+      }
+    });
+
+    addTeamForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const name = teamNameInput.value.trim();
+      if (!name) return;
+
+      teams.push({ name, score: 0 });
+      saveTeams();
+      renderTeams();
+      teamNameInput.value = "";
+      teamNameInput.focus();
+    });
+
+    resetScoresBtn.addEventListener("click", () => {
+      teams = teams.map((t) => ({ ...t, score: 0 }));
+      saveTeams();
+      renderTeams();
+    });
+
+    updateShuffleButton();
+    updateButtonStates();
+    renderTrackStatus();
+    renderTeams();
+    timerDisplay.textContent = `${getIntroSeconds().toFixed(1)}s`;
+  </script>
+</body>
+</html>
